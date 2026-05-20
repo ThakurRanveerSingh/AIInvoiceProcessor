@@ -1,0 +1,66 @@
+Step-1 Install UiPath CLI  Step-2 install Claude Code  (added Extension in Visual Code) 
+ Step-3 : Install UiPath Skills
+
+I have selected Claude for demo (space to select and enter)
+Here are the skills:   
+
+Step-4:   Create a repository -  I have created a “Coding Agents UiPath”
+
+
+Then create a subfolder for prompts and txt file with prompt for each role 1. Architect 
+2. Builder
+3. Tester
+4. Ops team
+
+
+Step- 5: Start Claude:
+
+ 
+
+ Step-6:  Start with Design\Architecture - Load architect role ( also captured error for /load)
+
+
+Step-7: Example of custom prompt engineering
+
+Choose the option from 1. Design a UiPath Solution.   Gave requirements- It asks for approval
+  Error with REframework  - .NET SDK missing
+ 
+Templates search failed - It started built REframework from scratch
+
+ It asks for creation of full Folder structure After folder structure it asks for approval for project.json-  Here’s the folder structure on the left side
+   
+Step-8: It starts Ideating on State Machine Build  
+It started creating all the framework workflows:
+
+  Step-9:
+
+It generated all the xaml (Interacting with Input file -Invoice and Queue as well) files and ask for generating a python script for configuration
+
+  Task accomplished:
+
+Created Design.md with detailed overview and Architectural decisions
+
+Created 34 files   Highlights:
+
+Provided robust exception handling and Queue management  It took 13m 19s to complete the whole project design and workflows.     Now I tired to add more exception handling before testing it in Uipath Studio It provided with Layered Recovery Strategy which we as Senior developer apply on daily basis 
+Selectors check and retry logic.    Step- 10:  Check the Project on MAC:  UIP command for RPA   
+Running testing for Logic   MAC Testing Options:
+
+I could not run it on MAC due to absence of .NET SDK
+
+
+
+SDK Installed-  Now Login for authentication with uip login
+
+
+ 
+Step -12: Resolve Validation Errors:
+
+
+Assign License to resolve-  I faced issue with License as I am using Community version 
+
+ 
+Step -13: Limitation of Community Version.
+
+
+  
