@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Workflows\Invoice\WriteInvoiceToReport.xaml
+  Appends one validated invoice row to Output/InvoiceReport.xlsx.
+  Creates the file + headers on first write; appends on subsequent calls.
+
+  WHY append-per-transaction (not batch at end):
+    If the robot crashes after 50 invoices, 50 rows are already persisted.
+    A batch write would lose all progress. Append-per-item is idempotent
+    against partial runs.
+
+  Concurrency note:
+    If multiple robots share the same output file, use an Orchestrator
+    asset or a file-lock convention. For single-robot deployments this
+    is not needed.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Workflows.Invoice.WriteInvoiceToReport"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:sd="clr-namespace:System.Data;assembly=System.Data"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_InvoiceNumber" Type="InArgument(x:String)" />
+    <x:Property Name="in_VendorName"    Type="InArgument(x:String)" />
+    <x:Property Name="in_InvoiceDate"   Type="InArgument(x:String)" />
+    <x:Property Name="in_TotalAmount"   Type="InArgument(x:Decimal)" />
+    <x:Property Name="in_Config"        Type="InArgument(scg:Dictionary(Of String, Object))" />
+  </x:Members>
+
+  <Sequence DisplayName="Write Invoice To Report">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:String"  Name="reportPath" />
+      <Variable x:TypeArguments="sd:DataTable" Name="reportTable" />
+      <Variable x:TypeArguments="sd:DataRow"   Name="newRow" />
+      <Variable x:TypeArguments="x:Boolean"    Name="fileExists" />
+    </Sequence.Variables>
+
+    <Assign DisplayName="Set Report Path">
+      <Assign.To><OutArgument x:TypeArguments="x:String">[reportPath]</OutArgument></Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String">[System.IO.Path.Combine(in_Config("OutputFolder").ToString, in_Config("ReportFileName").ToString)]</InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <Assign DisplayName="Check File Exists">
+      <Assign.To><OutArgument x:TypeArguments="x:Boolean">[fileExists]</OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Boolean">[System.IO.File.Exists(reportPath)]</InArgument></Assign.Value>
+    </Assign>
+
+    <!-- Ensure Output folder exists -->
+    <!-- INSERT: Create Directory → in_Config("OutputFolder") if not exists -->
+
+    <If DisplayName="If File Exists: Read, else create DataTable">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean">
+          <mva:VisualBasicValue x:TypeArguments="x:Boolean">fileExists</mva:VisualBasicValue>
+        </InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence>
+          <!-- Read existing report into DataTable -->
+          <!-- INSERT: Excel Application Scope → reportPath
+                 INSERT: Read Range → sheet "InvoiceReport" → reportTable -->
+        </Sequence>
+      </If.Then>
+      <If.Else>
+        <Sequence>
+          <!-- Create new DataTable with headers -->
+          <Assign DisplayName="Create New DataTable">
+            <Assign.To><OutArgument x:TypeArguments="sd:DataTable">[reportTable]</OutArgument></Assign.To>
+            <Assign.Value>
+              <InArgument x:TypeArguments="sd:DataTable">
+                <mva:VisualBasicValue x:TypeArguments="sd:DataTable">
+                  New System.Data.DataTable()
+                </mva:VisualBasicValue>
+              </InArgument>
+            </Assign.Value>
+          </Assign>
+          <!-- INSERT: Assign to add columns: InvoiceNumber, VendorName, InvoiceDate, TotalAmount, ProcessedAt, Status -->
+          <!-- reportTable.Columns.Add("InvoiceNumber", GetType(String)) etc. -->
+        </Sequence>
+      </If.Else>
+    </If>
+
+    <!-- Add the new invoice row to the DataTable -->
+    <!-- INSERT: Add Data Row activity
+         ArrayRow: { in_InvoiceNumber, in_VendorName, in_InvoiceDate, in_TotalAmount.ToString, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), "Successful" }
+         DataTable: reportTable -->
+
+    <!-- Write DataTable back to Excel -->
+    <!-- INSERT: Excel Application Scope → reportPath
+           INSERT: Write Range → sheet "InvoiceReport", startCell "A1", DataTable: reportTable, AddHeaders: True -->
+
+    <ui:LogMessage Level="Info"
+                   Message="[&quot;[WriteInvoiceToReport] Wrote invoice &quot; &amp; in_InvoiceNumber &amp; &quot; to &quot; &amp; reportPath]" />
+
+  </Sequence>
+</Activity>

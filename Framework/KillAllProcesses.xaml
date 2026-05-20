@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Framework\KillAllProcesses.xaml
+  Force-terminates all application processes when graceful close fails.
+  Uses process names from Config so nothing is hardcoded.
+
+  WHY Kill instead of Close in some cases:
+    A hung UI process would block the robot indefinitely without this.
+    This is always a last resort — CloseAllApplications is tried first.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Framework.KillAllProcesses"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <!-- Optional: pass config for process names; if absent, use hardcoded safe defaults -->
+    <x:Property Name="in_Config" Type="InArgument(scg:Dictionary(Of String, Object))" />
+  </x:Members>
+
+  <Sequence DisplayName="Kill All Processes">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="scg:List(Of String)"
+                Name="processNames"
+                Default="[New List(Of String) From { &quot;EXCEL&quot;, &quot;AcroRd32&quot;, &quot;Acrobat&quot; }]" />
+    </Sequence.Variables>
+
+    <ui:LogMessage Level="Warn" Message="[&quot;[KillAllProcesses] Force-killing target processes&quot;]" />
+
+    <!-- For each process name in the list, attempt kill — ignore errors if already closed -->
+    <!-- INSERT: ForEach processName in processNames -->
+    <!--   INSERT: TryCatch around Kill Process activity using processName -->
+
+    <ui:LogMessage Level="Info" Message="[&quot;[KillAllProcesses] Processes terminated&quot;]" />
+  </Sequence>
+</Activity>

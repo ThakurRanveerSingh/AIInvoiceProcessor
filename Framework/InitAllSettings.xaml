@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Framework\InitAllSettings.xaml
+  Loads Config.xlsx (Settings sheet) and then overrides with Orchestrator assets.
+  Outputs a flat Dictionary(Of String, Object) consumed throughout the robot.
+
+  WHY Orchestrator assets override local config:
+    — Tenant admins can change credentials/paths at runtime without a redeployment.
+    — Config.xlsx is the development default; Orchestrator is the production override.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Framework.InitAllSettings"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="out_Config" Type="OutArgument(scg:Dictionary(Of String, Object))" />
+  </x:Members>
+
+  <Sequence DisplayName="Initialize All Settings">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="scg:Dictionary(Of String, Object)"
+                Name="localConfig"
+                Default="[New Dictionary(Of String, Object)]" />
+      <Variable x:TypeArguments="x:String"
+                Name="configFilePath"
+                Default="[&quot;Config\Config.xlsx&quot;]" />
+    </Sequence.Variables>
+
+    <ui:LogMessage Level="Trace" Message="[&quot;[InitAllSettings] Loading Config.xlsx from: &quot; &amp; configFilePath]" />
+
+    <!-- ─── STEP 1: Read Config.xlsx - Settings sheet ────────────────────────
+         Uses UiPath.Excel.Activities Read Range.
+         The Excel sheet has two columns: Name | Value
+         A helper loop populates localConfig dictionary.
+         TODO: Replace with actual Excel Read Range activity + For Each Row.
+         ──────────────────────────────────────────────────────────────────── -->
+    <ui:LogMessage Level="Info" Message="[&quot;[InitAllSettings] Step 1: Read Config.xlsx Settings sheet&quot;]" />
+    <!-- INSERT: Read Range activity targeting Config\Config.xlsx, sheet "Settings" -->
+    <!-- INSERT: For Each Row in DataTable → localConfig(row("Name").ToString) = row("Value") -->
+
+    <!-- ─── STEP 2: Read Constants sheet (read-only values) ──────────────── -->
+    <ui:LogMessage Level="Info" Message="[&quot;[InitAllSettings] Step 2: Read Config.xlsx Constants sheet&quot;]" />
+    <!-- INSERT: Read Range activity targeting sheet "Constants" -->
+
+    <!-- ─── STEP 3: Override with Orchestrator Assets ────────────────────── -->
+    <ui:LogMessage Level="Info" Message="[&quot;[InitAllSettings] Step 3: Override with Orchestrator assets&quot;]" />
+    <!-- INSERT: Get Asset activities for each Orchestrator-managed key listed in Constants sheet -->
+    <!-- Pattern: If localConfig("OrchestratorAsset_QueueName") <> "" Then get asset and override -->
+
+    <!-- ─── STEP 4: Resolve runtime paths ────────────────────────────────── -->
+    <ui:LogMessage Level="Info" Message="[&quot;[InitAllSettings] Step 4: Resolve relative paths&quot;]" />
+    <!-- Ensure relative paths are expanded relative to project root -->
+    <!-- INSERT: Assign activities to expand relative paths using Path.Combine -->
+
+    <!-- ─── STEP 5: Output populated dictionary ──────────────────────────── -->
+    <Assign DisplayName="Return Config">
+      <Assign.To>
+        <OutArgument x:TypeArguments="scg:Dictionary(Of String, Object)">[out_Config]</OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="scg:Dictionary(Of String, Object)">[localConfig]</InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <ui:LogMessage Level="Info" Message="[&quot;[InitAllSettings] Config loaded with &quot; &amp; localConfig.Count.ToString &amp; &quot; keys&quot;]" />
+  </Sequence>
+</Activity>

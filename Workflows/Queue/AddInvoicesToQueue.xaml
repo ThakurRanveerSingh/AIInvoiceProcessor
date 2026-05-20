@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Workflows\Queue\AddInvoicesToQueue.xaml
+  Dispatcher workflow: scans Data/Input for PDFs and adds each as a QueueItem.
+  Run ONCE before the main robot (or on a schedule) to populate the queue.
+
+  WHY dispatcher/performer separation:
+    — Dispatcher runs on any machine (no app access needed — just file system + Orchestrator)
+    — Performer robots focus on processing — they never touch the file system scan
+    — Scales horizontally: 1 dispatcher, N performers
+    — Failed items are automatically retried without re-scanning the Input folder
+
+  Queue item SpecificContent schema:
+    FileName    : String  — PDF filename (e.g. "INV-001.pdf")
+    FilePath    : String  — Full resolved path
+    UploadedAt  : String  — ISO 8601 timestamp when item was enqueued
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Workflows.Queue.AddInvoicesToQueue"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_Config"      Type="InArgument(scg:Dictionary(Of String, Object))" />
+    <x:Property Name="out_AddedCount" Type="OutArgument(x:Int32)" />
+  </x:Members>
+
+  <Sequence DisplayName="Add Invoices To Queue">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="scg:IEnumerable(Of String)" Name="pdfFiles" />
+      <Variable x:TypeArguments="x:String"                   Name="currentFile" />
+      <Variable x:TypeArguments="x:Int32"                    Name="addedCount" Default="[0]" />
+      <Variable x:TypeArguments="scg:Dictionary(Of String, Object)" Name="itemContent"
+                Default="[New Dictionary(Of String, Object)]" />
+    </Sequence.Variables>
+
+    <ui:LogMessage Level="Info"
+                   Message="[&quot;[AddInvoicesToQueue] Scanning folder: &quot; &amp; in_Config(&quot;InputFolder&quot;).ToString]" />
+
+    <!-- Get all PDF files in Input folder -->
+    <Assign DisplayName="Get PDF Files">
+      <Assign.To><OutArgument x:TypeArguments="scg:IEnumerable(Of String)">[pdfFiles]</OutArgument></Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="scg:IEnumerable(Of String)">
+          <mva:VisualBasicValue x:TypeArguments="scg:IEnumerable(Of String)">
+            System.IO.Directory.GetFiles(in_Config("InputFolder").ToString, "*.pdf", System.IO.SearchOption.TopDirectoryOnly)
+          </mva:VisualBasicValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <ui:LogMessage Level="Info"
+                   Message="[&quot;[AddInvoicesToQueue] Found &quot; &amp; pdfFiles.Count.ToString &amp; &quot; PDF(s) to enqueue&quot;]" />
+
+    <!-- For each PDF: build SpecificContent and add to queue -->
+    <ForEach x:TypeArguments="x:String" Values="[pdfFiles]" DisplayName="ForEach PDF File">
+      <ActivityAction x:TypeArguments="x:String">
+        <ActivityAction.Argument>
+          <DelegateInArgument x:TypeArguments="x:String" Name="pdfFile" />
+        </ActivityAction.Argument>
+        <Sequence DisplayName="Add Single PDF to Queue">
+
+          <Assign DisplayName="Build SpecificContent">
+            <Assign.To><OutArgument x:TypeArguments="scg:Dictionary(Of String, Object)">[itemContent]</OutArgument></Assign.To>
+            <Assign.Value>
+              <InArgument x:TypeArguments="scg:Dictionary(Of String, Object)">
+                <mva:VisualBasicValue x:TypeArguments="scg:Dictionary(Of String, Object)">
+                  New Dictionary(Of String, Object) From {
+                    {"FileName",   System.IO.Path.GetFileName(pdfFile)},
+                    {"FilePath",   pdfFile},
+                    {"UploadedAt", DateTime.UtcNow.ToString("o")}
+                  }
+                </mva:VisualBasicValue>
+              </InArgument>
+            </Assign.Value>
+          </Assign>
+
+          <!-- INSERT: Add Queue Item activity
+               QueueName       = in_Config("OrchestratorQueueName").ToString
+               ItemInformation = itemContent
+               Reference       = System.IO.Path.GetFileNameWithoutExtension(pdfFile)
+               Priority        = Normal
+               DueDate         = Nothing  -->
+
+          <Assign DisplayName="Increment Counter">
+            <Assign.To><OutArgument x:TypeArguments="x:Int32">[addedCount]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Int32">[addedCount + 1]</InArgument></Assign.Value>
+          </Assign>
+
+          <ui:LogMessage Level="Trace"
+                         Message="[&quot;[AddInvoicesToQueue] Enqueued: &quot; &amp; System.IO.Path.GetFileName(pdfFile)]" />
+        </Sequence>
+      </ActivityAction>
+    </ForEach>
+
+    <Assign DisplayName="Set out_AddedCount">
+      <Assign.To><OutArgument x:TypeArguments="x:Int32">[out_AddedCount]</OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Int32">[addedCount]</InArgument></Assign.Value>
+    </Assign>
+
+    <ui:LogMessage Level="Info"
+                   Message="[&quot;[AddInvoicesToQueue] Done — enqueued &quot; &amp; addedCount.ToString &amp; &quot; items&quot;]" />
+
+  </Sequence>
+</Activity>

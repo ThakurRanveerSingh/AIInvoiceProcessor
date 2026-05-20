@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Framework\CloseAllApplications.xaml
+  Gracefully closes all applications opened in InitAllApplications.
+  Called from both End Process state (normal) and KillAllProcesses (force).
+
+  Always attempt graceful close first. KillAllProcesses is the fallback.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Framework.CloseAllApplications"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Sequence DisplayName="Close All Applications">
+
+    <ui:LogMessage Level="Trace" Message="[&quot;[CloseAllApplications] Closing applications&quot;]" />
+
+    <TryCatch DisplayName="Try: Close Applications">
+      <TryCatch.Try>
+        <Sequence DisplayName="Graceful Close">
+          <!-- INSERT: Close Application / Close Tab activities for each opened app -->
+          <!-- Example: <ui:NCloseTab .../> or menu File → Exit via NClick -->
+        </Sequence>
+      </TryCatch.Try>
+      <TryCatch.Catches>
+        <Catch x:TypeArguments="x:Exception">
+          <ActivityAction x:TypeArguments="x:Exception">
+            <ActivityAction.Argument>
+              <DelegateInArgument x:TypeArguments="x:Exception" Name="closeException" />
+            </ActivityAction.Argument>
+            <Sequence DisplayName="Catch: Force Kill">
+              <ui:LogMessage Level="Warn"
+                             Message="[&quot;[CloseAllApplications] Graceful close failed — killing processes: &quot; &amp; closeException.Message]" />
+              <ui:InvokeWorkflowFile
+                DisplayName="Kill All Processes"
+                WorkflowFileName="Framework\KillAllProcesses.xaml" />
+            </Sequence>
+          </ActivityAction>
+        </Catch>
+      </TryCatch.Catches>
+    </TryCatch>
+
+    <ui:LogMessage Level="Info" Message="[&quot;[CloseAllApplications] Applications closed&quot;]" />
+  </Sequence>
+</Activity>

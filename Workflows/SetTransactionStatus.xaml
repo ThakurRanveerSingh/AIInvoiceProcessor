@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Workflows\SetTransactionStatus.xaml
+  Sets the Orchestrator queue item status and writes analytics data.
+  Called from Main.xaml's transition actions — NOT from Process.xaml.
+
+  WHY status is set in transitions, not inside Process:
+    Separation of concerns — Process decides business outcome,
+    Framework decides Orchestrator reporting. This makes Process
+    testable in isolation without an Orchestrator connection.
+
+  Status values (Orchestrator API):
+    "Successful"  — item processed, report written
+    "Failed"      — business rule violation or max retries exceeded
+    "Retrying"    — system error, item will be re-fetched
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Workflows.SetTransactionStatus"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_TransactionItem" Type="InArgument(ui:QueueItem)" />
+    <x:Property Name="in_Status"          Type="InArgument(x:String)" />
+    <x:Property Name="in_Reason"          Type="InArgument(x:String)" />
+    <x:Property Name="in_Config"          Type="InArgument(scg:Dictionary(Of String, Object))" />
+  </x:Members>
+
+  <Sequence DisplayName="Set Transaction Status">
+
+    <ui:LogMessage Level="Info"
+                   Message="[&quot;[SetTransactionStatus] Item: &quot; &amp; in_TransactionItem.Reference &amp; &quot; → &quot; &amp; in_Status]" />
+
+    <!-- Choose Orchestrator activity based on status string -->
+    <Switch x:TypeArguments="x:String" DisplayName="Switch: Status">
+      <Switch.Expression>
+        <InArgument x:TypeArguments="x:String">[in_Status]</InArgument>
+      </Switch.Expression>
+
+      <Switch.Cases>
+        <!-- Successful -->
+        <x:String>Successful</x:String>
+        <!-- INSERT: SetTransactionStatus activity → Status: Successful, TransactionItem: in_TransactionItem -->
+
+        <!-- Failed -->
+        <x:String>Failed</x:String>
+        <!-- INSERT: SetTransactionStatus activity → Status: Failed, ErrorInfo: in_Reason, TransactionItem: in_TransactionItem -->
+
+      </Switch.Cases>
+
+      <!-- Default — log unknown status but do not throw -->
+      <Switch.Default>
+        <Sequence>
+          <ui:LogMessage Level="Warn"
+                         Message="[&quot;[SetTransactionStatus] Unrecognised status '&quot; &amp; in_Status &amp; &quot;' — no Orchestrator update sent&quot;]" />
+        </Sequence>
+      </Switch.Default>
+    </Switch>
+
+  </Sequence>
+</Activity>

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Workflows\Invoice\ValidateInvoiceData.xaml
+  Validates the four extracted fields against business rules.
+  Returns out_IsValid = False when ANY rule fails.
+  Does NOT throw — validation failures are data problems, not runtime errors.
+  Caller (Process.xaml) turns False into a BusinessRuleException.
+
+  Rules enforced:
+    1. InvoiceNumber  — not empty, matches expected pattern
+    2. VendorName     — not empty
+    3. InvoiceDate    — not empty, parseable as a date
+    4. TotalAmount    — > 0
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Workflows.Invoice.ValidateInvoiceData"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_InvoiceNumber" Type="InArgument(x:String)" />
+    <x:Property Name="in_VendorName"    Type="InArgument(x:String)" />
+    <x:Property Name="in_InvoiceDate"   Type="InArgument(x:String)" />
+    <x:Property Name="in_TotalAmount"   Type="InArgument(x:Decimal)" />
+    <x:Property Name="out_IsValid"      Type="OutArgument(x:Boolean)" />
+  </x:Members>
+
+  <Sequence DisplayName="Validate Invoice Data">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:Boolean" Name="valid" Default="[True]" />
+      <Variable x:TypeArguments="x:String"  Name="validationLog" Default="[&quot;&quot;]" />
+      <Variable x:TypeArguments="x:DateTime" Name="parsedDate" />
+    </Sequence.Variables>
+
+    <!-- Rule 1: InvoiceNumber not empty -->
+    <If DisplayName="Rule 1: InvoiceNumber not empty">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean">
+          <mva:VisualBasicValue x:TypeArguments="x:Boolean">String.IsNullOrWhiteSpace(in_InvoiceNumber)</mva:VisualBasicValue>
+        </InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence>
+          <Assign DisplayName="Flag InvoiceNumber missing">
+            <Assign.To><OutArgument x:TypeArguments="x:Boolean">[valid]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Boolean">[False]</InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="Log InvoiceNumber missing">
+            <Assign.To><OutArgument x:TypeArguments="x:String">[validationLog]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String">[validationLog &amp; &quot;InvoiceNumber is missing; &quot;]</InArgument></Assign.Value>
+          </Assign>
+        </Sequence>
+      </If.Then>
+    </If>
+
+    <!-- Rule 2: VendorName not empty -->
+    <If DisplayName="Rule 2: VendorName not empty">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean">
+          <mva:VisualBasicValue x:TypeArguments="x:Boolean">String.IsNullOrWhiteSpace(in_VendorName)</mva:VisualBasicValue>
+        </InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence>
+          <Assign DisplayName="Flag VendorName missing">
+            <Assign.To><OutArgument x:TypeArguments="x:Boolean">[valid]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Boolean">[False]</InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="Log VendorName missing">
+            <Assign.To><OutArgument x:TypeArguments="x:String">[validationLog]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String">[validationLog &amp; &quot;VendorName is missing; &quot;]</InArgument></Assign.Value>
+          </Assign>
+        </Sequence>
+      </If.Then>
+    </If>
+
+    <!-- Rule 3: InvoiceDate parseable -->
+    <If DisplayName="Rule 3: InvoiceDate parseable">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean">
+          <mva:VisualBasicValue x:TypeArguments="x:Boolean">String.IsNullOrWhiteSpace(in_InvoiceDate) OrElse Not DateTime.TryParse(in_InvoiceDate, parsedDate)</mva:VisualBasicValue>
+        </InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence>
+          <Assign DisplayName="Flag InvoiceDate invalid">
+            <Assign.To><OutArgument x:TypeArguments="x:Boolean">[valid]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Boolean">[False]</InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="Log InvoiceDate invalid">
+            <Assign.To><OutArgument x:TypeArguments="x:String">[validationLog]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String">[validationLog &amp; &quot;InvoiceDate '&quot; &amp; in_InvoiceDate &amp; &quot;' is not a valid date; &quot;]</InArgument></Assign.Value>
+          </Assign>
+        </Sequence>
+      </If.Then>
+    </If>
+
+    <!-- Rule 4: TotalAmount > 0 -->
+    <If DisplayName="Rule 4: TotalAmount > 0">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean">
+          <mva:VisualBasicValue x:TypeArguments="x:Boolean">in_TotalAmount &lt;= 0D</mva:VisualBasicValue>
+        </InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence>
+          <Assign DisplayName="Flag TotalAmount invalid">
+            <Assign.To><OutArgument x:TypeArguments="x:Boolean">[valid]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:Boolean">[False]</InArgument></Assign.Value>
+          </Assign>
+          <Assign DisplayName="Log TotalAmount invalid">
+            <Assign.To><OutArgument x:TypeArguments="x:String">[validationLog]</OutArgument></Assign.To>
+            <Assign.Value><InArgument x:TypeArguments="x:String">[validationLog &amp; &quot;TotalAmount must be > 0 (got &quot; &amp; in_TotalAmount.ToString &amp; &quot;); &quot;]</InArgument></Assign.Value>
+          </Assign>
+        </Sequence>
+      </If.Then>
+    </If>
+
+    <!-- Final validation log -->
+    <If DisplayName="Log Validation Result">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean">
+          <mva:VisualBasicValue x:TypeArguments="x:Boolean">valid</mva:VisualBasicValue>
+        </InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence>
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[ValidateInvoiceData] PASS — Inv#: &quot; &amp; in_InvoiceNumber]" />
+        </Sequence>
+      </If.Then>
+      <If.Else>
+        <Sequence>
+          <ui:LogMessage Level="Warn"
+                         Message="[&quot;[ValidateInvoiceData] FAIL — &quot; &amp; validationLog]" />
+        </Sequence>
+      </If.Else>
+    </If>
+
+    <Assign DisplayName="Return Validation Result">
+      <Assign.To><OutArgument x:TypeArguments="x:Boolean">[out_IsValid]</OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:Boolean">[valid]</InArgument></Assign.Value>
+    </Assign>
+
+  </Sequence>
+</Activity>

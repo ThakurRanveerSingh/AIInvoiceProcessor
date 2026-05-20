@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Workflows\Invoice\ReadPDFInvoice.xaml
+  Reads a PDF invoice file and returns the raw text content.
+  Uses UiPath.PDF.Activities — no hardcoded file paths.
+
+  WHY separate Read from Extract:
+    — ReadPDFInvoice = pure I/O (file → text). Testable with any PDF.
+    — ExtractInvoiceData = pure parsing (text → structured fields).
+    Separating them lets you swap the PDF reader (native vs OCR) without
+    changing the extraction logic, and vice versa.
+
+  Retry policy (RetryScope):
+    PDF read failures are often transient (file lock, AV scan in progress).
+    A RetryScope with 3 retries / 2 s delay handles this without surfacing
+    a SystemException on the first attempt.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Workflows.Invoice.ReadPDFInvoice"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_FilePath"       Type="InArgument(x:String)" />
+    <x:Property Name="in_Config"         Type="InArgument(scg:Dictionary(Of String, Object))" />
+    <x:Property Name="out_InvoiceNumber" Type="OutArgument(x:String)" />
+    <x:Property Name="out_VendorName"    Type="OutArgument(x:String)" />
+    <x:Property Name="out_InvoiceDate"   Type="OutArgument(x:String)" />
+    <x:Property Name="out_TotalAmount"   Type="OutArgument(x:Decimal)" />
+  </x:Members>
+
+  <Sequence DisplayName="Read PDF Invoice">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:String" Name="pdfText" />
+    </Sequence.Variables>
+
+    <!-- Guard: file must exist before attempting read -->
+    <If DisplayName="Guard: File Exists?">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean">
+          <mva:VisualBasicValue x:TypeArguments="x:Boolean">Not System.IO.File.Exists(in_FilePath)</mva:VisualBasicValue>
+        </InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence>
+          <Throw DisplayName="Throw: File Not Found">
+            <Throw.Exception>
+              <InArgument x:TypeArguments="x:Exception">
+                <mva:VisualBasicValue x:TypeArguments="x:Exception">New System.IO.FileNotFoundException("Invoice PDF not found: " &amp; in_FilePath)</mva:VisualBasicValue>
+              </InArgument>
+            </Throw.Exception>
+          </Throw>
+        </Sequence>
+      </If.Then>
+    </If>
+
+    <!-- RetryScope: handles transient file-lock or AV-scan delays -->
+    <!-- Number of retries and delay from Config ("PDFReadRetries", "PDFReadRetryDelayMs") -->
+    <!-- INSERT: RetryScope activity
+           NumberOfRetries = CInt(in_Config("PDFReadRetries"))
+           RetryInterval   = TimeSpan.FromMilliseconds(CInt(in_Config("PDFReadRetryDelayMs")))
+           Body:
+             INSERT: Read PDF Text activity → FilePath: in_FilePath, Text: pdfText
+    -->
+
+    <ui:LogMessage Level="Trace"
+                   Message="[&quot;[ReadPDFInvoice] PDF read — &quot; &amp; pdfText.Length.ToString &amp; &quot; chars from &quot; &amp; in_FilePath]" />
+
+    <!-- Delegate extraction to ExtractInvoiceData -->
+    <ui:InvokeWorkflowFile
+      DisplayName="Extract Invoice Data"
+      WorkflowFileName="Workflows\Invoice\ExtractInvoiceData.xaml">
+      <ui:InvokeWorkflowFile.Arguments>
+        <InArgument x:Key="in_PDFText"       x:TypeArguments="x:String">[pdfText]</InArgument>
+        <InArgument x:Key="in_Config"        x:TypeArguments="scg:Dictionary(Of String, Object)">[in_Config]</InArgument>
+        <OutArgument x:Key="out_InvoiceNumber" x:TypeArguments="x:String">[out_InvoiceNumber]</OutArgument>
+        <OutArgument x:Key="out_VendorName"    x:TypeArguments="x:String">[out_VendorName]</OutArgument>
+        <OutArgument x:Key="out_InvoiceDate"   x:TypeArguments="x:String">[out_InvoiceDate]</OutArgument>
+        <OutArgument x:Key="out_TotalAmount"   x:TypeArguments="x:Decimal">[out_TotalAmount]</OutArgument>
+      </ui:InvokeWorkflowFile.Arguments>
+    </ui:InvokeWorkflowFile>
+
+  </Sequence>
+</Activity>

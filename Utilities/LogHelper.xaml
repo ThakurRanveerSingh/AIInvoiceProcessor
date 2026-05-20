@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Utilities\LogHelper.xaml
+  Structured log wrapper that enforces a consistent prefix format across all workflows.
+  Format: [AIInvoiceProcessor][Timestamp][Level][WorkflowName] Message
+
+  WHY a LogHelper utility:
+    Consistent log format makes Kibana/Splunk queries predictable.
+    Change the format here once; every caller benefits automatically.
+    Also lets you add audit fields (robot name, job ID) in one place.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Utilities.LogHelper"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_WorkflowName"    Type="InArgument(x:String)" />
+    <x:Property Name="in_Message"         Type="InArgument(x:String)" />
+    <x:Property Name="in_Level"           Type="InArgument(x:String)" />
+    <!-- Optional additional fields appended as JSON key:value pairs -->
+    <x:Property Name="in_TransactionRef"  Type="InArgument(x:String)" />
+  </x:Members>
+
+  <Sequence DisplayName="Log Helper">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:String" Name="formattedMessage" />
+    </Sequence.Variables>
+
+    <Assign DisplayName="Format Log Message">
+      <Assign.To><OutArgument x:TypeArguments="x:String">[formattedMessage]</OutArgument></Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String">
+          <mva:VisualBasicValue x:TypeArguments="x:String">
+            String.Format("[AIInvoiceProcessor][{0}][{1}][{2}] {3}{4}",
+              DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"),
+              in_Level.ToUpper,
+              in_WorkflowName,
+              in_Message,
+              If(Not String.IsNullOrEmpty(in_TransactionRef), " | Ref: " &amp; in_TransactionRef, ""))
+          </mva:VisualBasicValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <!-- Route to correct UiPath log level -->
+    <!-- In production replace with a single LogMessage with dynamic Level binding -->
+    <ui:LogMessage Level="Info" Message="[formattedMessage]" />
+
+  </Sequence>
+</Activity>

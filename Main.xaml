@@ -1,0 +1,423 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AIInvoiceProcessor - Main.xaml
+  REFramework State Machine Orchestrator
+
+  States:
+    1. Initialization         — load config, open apps
+    2. Get Transaction Data   — pull next queue item
+    3. Process Transaction    — extract/validate/write invoice
+    4. End Process            — close apps, final log
+
+  Framework variables are scoped at StateMachine level so every state/transition
+  can read them without argument passing overhead.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Main"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <StateMachine DisplayName="Main - AIInvoiceProcessor REFramework"
+    sap2010:WorkflowViewState.IdRef="StateMachine_1">
+
+    <!-- ═══════════════════════════════════════════════════
+         FRAMEWORK-LEVEL VARIABLES
+         Scoped here so all states share without re-passing
+         ═══════════════════════════════════════════════════ -->
+    <StateMachine.Variables>
+      <!-- Loaded from Config/Config.xlsx via InitAllSettings -->
+      <Variable x:TypeArguments="scg:Dictionary(Of String, Object)"
+                Name="Config"
+                Default="[New Dictionary(Of String, Object)]" />
+
+      <!-- Queue item obtained from Orchestrator -->
+      <Variable x:TypeArguments="ui:QueueItem"
+                Name="TransactionItem" />
+
+      <!-- Counts system-exception retries for the current item -->
+      <Variable x:TypeArguments="x:Int32"
+                Default="0"
+                Name="RetryNumber" />
+
+      <!-- Monotonically-increasing counter for log correlation -->
+      <Variable x:TypeArguments="x:Int32"
+                Default="0"
+                Name="TransactionNumber" />
+
+      <!-- Set when an unhandled exception escapes Process state -->
+      <Variable x:TypeArguments="x:Exception"
+                Name="SystemException" />
+
+      <!-- Set when a business validation rule fails in Process state -->
+      <Variable x:TypeArguments="ui:BusinessRuleException"
+                Name="BusinessException" />
+    </StateMachine.Variables>
+
+    <!-- ═══════════════════════════════════════════════
+         STATE 1 — INITIALIZATION  (initial state)
+         ═══════════════════════════════════════════════ -->
+    <State x:Name="Initialization"
+           DisplayName="Initialization"
+           sap2010:WorkflowViewState.IdRef="State_Init">
+      <State.Entry>
+        <Sequence DisplayName="Initialization - Entry">
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[AIInvoiceProcessor] START - Build: &quot; &amp; Environment.MachineName]" />
+
+          <!-- Load Config.xlsx + Orchestrator assets into Config dictionary -->
+          <ui:InvokeWorkflowFile
+            DisplayName="Initialize Settings"
+            WorkflowFileName="Framework\InitAllSettings.xaml">
+            <ui:InvokeWorkflowFile.Arguments>
+              <OutArgument x:Key="out_Config" x:TypeArguments="scg:Dictionary(Of String, Object)">[Config]</OutArgument>
+            </ui:InvokeWorkflowFile.Arguments>
+          </ui:InvokeWorkflowFile>
+
+          <!-- Reset system exception after each init attempt -->
+          <Assign DisplayName="Reset SystemException">
+            <Assign.To>
+              <OutArgument x:TypeArguments="x:Exception">[SystemException]</OutArgument>
+            </Assign.To>
+            <Assign.Value>
+              <InArgument x:TypeArguments="x:Exception">[Nothing]</InArgument>
+            </Assign.Value>
+          </Assign>
+
+          <!-- Open applications required for processing (if any UI) -->
+          <ui:InvokeWorkflowFile
+            DisplayName="Initialize Applications"
+            WorkflowFileName="Framework\InitAllApplications.xaml">
+            <ui:InvokeWorkflowFile.Arguments>
+              <InArgument x:Key="in_Config" x:TypeArguments="scg:Dictionary(Of String, Object)">[Config]</InArgument>
+            </ui:InvokeWorkflowFile.Arguments>
+          </ui:InvokeWorkflowFile>
+
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[AIInvoiceProcessor] Initialization complete&quot;]" />
+        </Sequence>
+      </State.Entry>
+
+      <State.Transitions>
+        <!-- Success: config loaded, proceed to queue -->
+        <Transition DisplayName="Initialization Successful"
+                    To="GetTransactionData"
+                    sap2010:WorkflowViewState.IdRef="Trans_InitSuccess">
+          <Transition.Condition>
+            <InArgument x:TypeArguments="x:Boolean">
+              <mva:VisualBasicValue x:TypeArguments="x:Boolean">SystemException Is Nothing</mva:VisualBasicValue>
+            </InArgument>
+          </Transition.Condition>
+        </Transition>
+
+        <!-- Failure: init threw — send to End with fatal log -->
+        <Transition DisplayName="Initialization Failed"
+                    To="End Process"
+                    sap2010:WorkflowViewState.IdRef="Trans_InitFail">
+          <Transition.Condition>
+            <InArgument x:TypeArguments="x:Boolean">
+              <mva:VisualBasicValue x:TypeArguments="x:Boolean">SystemException IsNot Nothing</mva:VisualBasicValue>
+            </InArgument>
+          </Transition.Condition>
+          <Transition.Action>
+            <Sequence DisplayName="Log Init Failure">
+              <ui:LogMessage Level="Fatal"
+                             Message="[&quot;[AIInvoiceProcessor] Initialization FAILED: &quot; &amp; SystemException.Message]" />
+            </Sequence>
+          </Transition.Action>
+        </Transition>
+      </State.Transitions>
+    </State>
+
+    <!-- ════════════════════════════════════════════
+         STATE 2 — GET TRANSACTION DATA
+         ════════════════════════════════════════════ -->
+    <State x:Name="GetTransactionData"
+           DisplayName="Get Transaction Data"
+           sap2010:WorkflowViewState.IdRef="State_GetTxn">
+      <State.Entry>
+        <Sequence DisplayName="GetTransactionData - Entry">
+          <Assign DisplayName="Increment Transaction Number">
+            <Assign.To>
+              <OutArgument x:TypeArguments="x:Int32">[TransactionNumber]</OutArgument>
+            </Assign.To>
+            <Assign.Value>
+              <InArgument x:TypeArguments="x:Int32">[TransactionNumber + 1]</InArgument>
+            </Assign.Value>
+          </Assign>
+
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[AIInvoiceProcessor] Getting transaction #&quot; &amp; TransactionNumber.ToString]" />
+
+          <!-- Dequeue the next invoice item from Orchestrator -->
+          <ui:InvokeWorkflowFile
+            DisplayName="Get Transaction Data"
+            WorkflowFileName="Workflows\GetTransactionData.xaml">
+            <ui:InvokeWorkflowFile.Arguments>
+              <InArgument x:Key="in_Config"        x:TypeArguments="scg:Dictionary(Of String, Object)">[Config]</InArgument>
+              <InArgument x:Key="in_TransactionNumber" x:TypeArguments="x:Int32">[TransactionNumber]</InArgument>
+              <OutArgument x:Key="out_TransactionItem" x:TypeArguments="ui:QueueItem">[TransactionItem]</OutArgument>
+            </ui:InvokeWorkflowFile.Arguments>
+          </ui:InvokeWorkflowFile>
+        </Sequence>
+      </State.Entry>
+
+      <State.Transitions>
+        <!-- Queue has an item — process it -->
+        <Transition DisplayName="New Transaction"
+                    To="Process Transaction"
+                    sap2010:WorkflowViewState.IdRef="Trans_NewTxn">
+          <Transition.Condition>
+            <InArgument x:TypeArguments="x:Boolean">
+              <mva:VisualBasicValue x:TypeArguments="x:Boolean">TransactionItem IsNot Nothing</mva:VisualBasicValue>
+            </InArgument>
+          </Transition.Condition>
+          <Transition.Action>
+            <Sequence DisplayName="Reset Retry + Exception">
+              <Assign DisplayName="Reset RetryNumber">
+                <Assign.To>
+                  <OutArgument x:TypeArguments="x:Int32">[RetryNumber]</OutArgument>
+                </Assign.To>
+                <Assign.Value>
+                  <InArgument x:TypeArguments="x:Int32">[0]</InArgument>
+                </Assign.Value>
+              </Assign>
+              <Assign DisplayName="Reset SystemException">
+                <Assign.To>
+                  <OutArgument x:TypeArguments="x:Exception">[SystemException]</OutArgument>
+                </Assign.To>
+                <Assign.Value>
+                  <InArgument x:TypeArguments="x:Exception">[Nothing]</InArgument>
+                </Assign.Value>
+              </Assign>
+            </Sequence>
+          </Transition.Action>
+        </Transition>
+
+        <!-- Queue drained — finish gracefully -->
+        <Transition DisplayName="No More Transactions"
+                    To="End Process"
+                    sap2010:WorkflowViewState.IdRef="Trans_NoMore">
+          <Transition.Condition>
+            <InArgument x:TypeArguments="x:Boolean">
+              <mva:VisualBasicValue x:TypeArguments="x:Boolean">TransactionItem Is Nothing</mva:VisualBasicValue>
+            </InArgument>
+          </Transition.Condition>
+          <Transition.Action>
+            <Sequence DisplayName="Log Queue Empty">
+              <ui:LogMessage Level="Info"
+                             Message="[&quot;[AIInvoiceProcessor] No more transactions. Total processed: &quot; &amp; (TransactionNumber - 1).ToString]" />
+            </Sequence>
+          </Transition.Action>
+        </Transition>
+      </State.Transitions>
+    </State>
+
+    <!-- ═══════════════════════════════════════════════
+         STATE 3 — PROCESS TRANSACTION
+         ═══════════════════════════════════════════════ -->
+    <State x:Name="Process Transaction"
+           DisplayName="Process Transaction"
+           sap2010:WorkflowViewState.IdRef="State_Process">
+      <State.Entry>
+        <Sequence DisplayName="ProcessTransaction - Entry">
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[AIInvoiceProcessor] Processing transaction #&quot; &amp; TransactionNumber.ToString &amp; &quot; | Item: &quot; &amp; TransactionItem.Reference]" />
+
+          <!-- Core business logic — invoice extract/validate/report -->
+          <ui:InvokeWorkflowFile
+            DisplayName="Process"
+            WorkflowFileName="Workflows\Process.xaml">
+            <ui:InvokeWorkflowFile.Arguments>
+              <InArgument x:Key="in_TransactionItem" x:TypeArguments="ui:QueueItem">[TransactionItem]</InArgument>
+              <InArgument x:Key="in_Config"          x:TypeArguments="scg:Dictionary(Of String, Object)">[Config]</InArgument>
+              <OutArgument x:Key="out_BusinessException" x:TypeArguments="ui:BusinessRuleException">[BusinessException]</OutArgument>
+              <OutArgument x:Key="out_SystemException"   x:TypeArguments="x:Exception">[SystemException]</OutArgument>
+            </ui:InvokeWorkflowFile.Arguments>
+          </ui:InvokeWorkflowFile>
+        </Sequence>
+      </State.Entry>
+
+      <State.Transitions>
+        <!-- Happy path — item processed successfully -->
+        <Transition DisplayName="Successful Transaction"
+                    To="GetTransactionData"
+                    sap2010:WorkflowViewState.IdRef="Trans_Success">
+          <Transition.Condition>
+            <InArgument x:TypeArguments="x:Boolean">
+              <mva:VisualBasicValue x:TypeArguments="x:Boolean">BusinessException Is Nothing AndAlso SystemException Is Nothing</mva:VisualBasicValue>
+            </InArgument>
+          </Transition.Condition>
+          <Transition.Action>
+            <Sequence DisplayName="Mark Successful">
+              <ui:InvokeWorkflowFile
+                DisplayName="Set Status: Successful"
+                WorkflowFileName="Workflows\SetTransactionStatus.xaml">
+                <ui:InvokeWorkflowFile.Arguments>
+                  <InArgument x:Key="in_TransactionItem" x:TypeArguments="ui:QueueItem">[TransactionItem]</InArgument>
+                  <InArgument x:Key="in_Status"          x:TypeArguments="x:String">[&quot;Successful&quot;]</InArgument>
+                  <InArgument x:Key="in_Config"          x:TypeArguments="scg:Dictionary(Of String, Object)">[Config]</InArgument>
+                </ui:InvokeWorkflowFile.Arguments>
+              </ui:InvokeWorkflowFile>
+            </Sequence>
+          </Transition.Action>
+        </Transition>
+
+        <!-- BusinessRuleException — mark failed, move to Exceptions folder, continue -->
+        <Transition DisplayName="Business Rule Exception"
+                    To="GetTransactionData"
+                    sap2010:WorkflowViewState.IdRef="Trans_BizEx">
+          <Transition.Condition>
+            <InArgument x:TypeArguments="x:Boolean">
+              <mva:VisualBasicValue x:TypeArguments="x:Boolean">BusinessException IsNot Nothing</mva:VisualBasicValue>
+            </InArgument>
+          </Transition.Condition>
+          <Transition.Action>
+            <Sequence DisplayName="Handle Business Exception">
+              <ui:LogMessage Level="Warn"
+                             Message="[&quot;[AIInvoiceProcessor] BusinessRuleException on item &quot; &amp; TransactionItem.Reference &amp; &quot;: &quot; &amp; BusinessException.Message]" />
+              <ui:InvokeWorkflowFile
+                DisplayName="Set Status: Business Exception"
+                WorkflowFileName="Workflows\SetTransactionStatus.xaml">
+                <ui:InvokeWorkflowFile.Arguments>
+                  <InArgument x:Key="in_TransactionItem" x:TypeArguments="ui:QueueItem">[TransactionItem]</InArgument>
+                  <InArgument x:Key="in_Status"          x:TypeArguments="x:String">[&quot;Failed&quot;]</InArgument>
+                  <InArgument x:Key="in_Reason"          x:TypeArguments="x:String">[BusinessException.Message]</InArgument>
+                  <InArgument x:Key="in_Config"          x:TypeArguments="scg:Dictionary(Of String, Object)">[Config]</InArgument>
+                </ui:InvokeWorkflowFile.Arguments>
+              </ui:InvokeWorkflowFile>
+              <Assign DisplayName="Clear BusinessException">
+                <Assign.To>
+                  <OutArgument x:TypeArguments="ui:BusinessRuleException">[BusinessException]</OutArgument>
+                </Assign.To>
+                <Assign.Value>
+                  <InArgument x:TypeArguments="ui:BusinessRuleException">[Nothing]</InArgument>
+                </Assign.Value>
+              </Assign>
+            </Sequence>
+          </Transition.Action>
+        </Transition>
+
+        <!-- System exception AND retries left — retry the same item -->
+        <Transition DisplayName="System Exception - Retry"
+                    To="GetTransactionData"
+                    sap2010:WorkflowViewState.IdRef="Trans_SysRetry">
+          <Transition.Condition>
+            <InArgument x:TypeArguments="x:Boolean">
+              <mva:VisualBasicValue x:TypeArguments="x:Boolean">SystemException IsNot Nothing AndAlso RetryNumber &lt; CInt(Config("MaxRetryNumber"))</mva:VisualBasicValue>
+            </InArgument>
+          </Transition.Condition>
+          <Transition.Action>
+            <Sequence DisplayName="Increment Retry + Screenshot">
+              <Assign DisplayName="Increment RetryNumber">
+                <Assign.To>
+                  <OutArgument x:TypeArguments="x:Int32">[RetryNumber]</OutArgument>
+                </Assign.To>
+                <Assign.Value>
+                  <InArgument x:TypeArguments="x:Int32">[RetryNumber + 1]</InArgument>
+                </Assign.Value>
+              </Assign>
+              <ui:LogMessage Level="Warn"
+                             Message="[&quot;[AIInvoiceProcessor] System exception on item &quot; &amp; TransactionItem.Reference &amp; &quot; — retry &quot; &amp; RetryNumber.ToString &amp; &quot;/&quot; &amp; Config(&quot;MaxRetryNumber&quot;).ToString &amp; &quot;: &quot; &amp; SystemException.Message]" />
+              <ui:InvokeWorkflowFile
+                DisplayName="Take Screenshot"
+                WorkflowFileName="Framework\TakeScreenshot.xaml">
+                <ui:InvokeWorkflowFile.Arguments>
+                  <InArgument x:Key="in_ScreenshotFolder" x:TypeArguments="x:String">[Config("ScreenshotsPath").ToString]</InArgument>
+                  <InArgument x:Key="in_FileName"         x:TypeArguments="x:String">[&quot;RETRY_&quot; &amp; TransactionItem.Reference &amp; &quot;_&quot; &amp; RetryNumber.ToString &amp; &quot;_&quot; &amp; DateTime.Now.ToString(&quot;yyyyMMdd_HHmmss&quot;)]</InArgument>
+                </ui:InvokeWorkflowFile.Arguments>
+              </ui:InvokeWorkflowFile>
+              <Assign DisplayName="Reset SystemException for Retry">
+                <Assign.To>
+                  <OutArgument x:TypeArguments="x:Exception">[SystemException]</OutArgument>
+                </Assign.To>
+                <Assign.Value>
+                  <InArgument x:TypeArguments="x:Exception">[Nothing]</InArgument>
+                </Assign.Value>
+              </Assign>
+              <!-- Re-queue the item so GetTransactionData picks it up again -->
+              <ui:InvokeWorkflowFile
+                DisplayName="Set Status: Retrying"
+                WorkflowFileName="Workflows\SetTransactionStatus.xaml">
+                <ui:InvokeWorkflowFile.Arguments>
+                  <InArgument x:Key="in_TransactionItem" x:TypeArguments="ui:QueueItem">[TransactionItem]</InArgument>
+                  <InArgument x:Key="in_Status"          x:TypeArguments="x:String">[&quot;Retrying&quot;]</InArgument>
+                  <InArgument x:Key="in_Reason"          x:TypeArguments="x:String">[SystemException.Message]</InArgument>
+                  <InArgument x:Key="in_Config"          x:TypeArguments="scg:Dictionary(Of String, Object)">[Config]</InArgument>
+                </ui:InvokeWorkflowFile.Arguments>
+              </ui:InvokeWorkflowFile>
+            </Sequence>
+          </Transition.Action>
+        </Transition>
+
+        <!-- System exception AND max retries reached — abort, close apps, end -->
+        <Transition DisplayName="System Exception - Max Retries"
+                    To="End Process"
+                    sap2010:WorkflowViewState.IdRef="Trans_SysAbort">
+          <Transition.Condition>
+            <InArgument x:TypeArguments="x:Boolean">
+              <mva:VisualBasicValue x:TypeArguments="x:Boolean">SystemException IsNot Nothing AndAlso RetryNumber >= CInt(Config("MaxRetryNumber"))</mva:VisualBasicValue>
+            </InArgument>
+          </Transition.Condition>
+          <Transition.Action>
+            <Sequence DisplayName="Handle Max Retries Reached">
+              <ui:LogMessage Level="Error"
+                             Message="[&quot;[AIInvoiceProcessor] Max retries reached for item &quot; &amp; TransactionItem.Reference &amp; &quot;. Aborting: &quot; &amp; SystemException.Message]" />
+              <ui:InvokeWorkflowFile
+                DisplayName="Take Screenshot - Abort"
+                WorkflowFileName="Framework\TakeScreenshot.xaml">
+                <ui:InvokeWorkflowFile.Arguments>
+                  <InArgument x:Key="in_ScreenshotFolder" x:TypeArguments="x:String">[Config("ScreenshotsPath").ToString]</InArgument>
+                  <InArgument x:Key="in_FileName"         x:TypeArguments="x:String">[&quot;ABORT_&quot; &amp; TransactionItem.Reference &amp; &quot;_&quot; &amp; DateTime.Now.ToString(&quot;yyyyMMdd_HHmmss&quot;)]</InArgument>
+                </ui:InvokeWorkflowFile.Arguments>
+              </ui:InvokeWorkflowFile>
+              <ui:InvokeWorkflowFile
+                DisplayName="Set Status: Application Exception"
+                WorkflowFileName="Workflows\SetTransactionStatus.xaml">
+                <ui:InvokeWorkflowFile.Arguments>
+                  <InArgument x:Key="in_TransactionItem" x:TypeArguments="ui:QueueItem">[TransactionItem]</InArgument>
+                  <InArgument x:Key="in_Status"          x:TypeArguments="x:String">[&quot;Failed&quot;]</InArgument>
+                  <InArgument x:Key="in_Reason"          x:TypeArguments="x:String">[&quot;MAX RETRIES: &quot; &amp; SystemException.Message]</InArgument>
+                  <InArgument x:Key="in_Config"          x:TypeArguments="scg:Dictionary(Of String, Object)">[Config]</InArgument>
+                </ui:InvokeWorkflowFile.Arguments>
+              </ui:InvokeWorkflowFile>
+            </Sequence>
+          </Transition.Action>
+        </Transition>
+      </State.Transitions>
+    </State>
+
+    <!-- ═════════════════════════════════
+         STATE 4 — END PROCESS  (final)
+         ═════════════════════════════════ -->
+    <FinalState x:Name="End Process"
+                DisplayName="End Process"
+                sap2010:WorkflowViewState.IdRef="State_End">
+      <FinalState.Entry>
+        <Sequence DisplayName="EndProcess - Entry">
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[AIInvoiceProcessor] Entering End Process&quot;]" />
+
+          <ui:InvokeWorkflowFile
+            DisplayName="Close All Applications"
+            WorkflowFileName="Framework\CloseAllApplications.xaml" />
+
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[AIInvoiceProcessor] END - Transactions attempted: &quot; &amp; TransactionNumber.ToString]" />
+        </Sequence>
+      </FinalState.Entry>
+    </FinalState>
+
+    <!-- Wire initial state -->
+    <StateMachine.InitialState>
+      <x:Reference>Initialization</x:Reference>
+    </StateMachine.InitialState>
+
+  </StateMachine>
+</Activity>

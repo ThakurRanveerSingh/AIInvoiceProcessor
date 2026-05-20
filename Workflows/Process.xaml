@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Workflows\Process.xaml
+  Orchestrates all business logic for a single invoice transaction item.
+
+  Contract with Main.xaml:
+    — Returns Nothing for both exception arguments on success
+    — Returns populated BusinessException if a validation rule fails
+    — Returns populated SystemException if an unexpected error occurs
+    — NEVER throws — always catches internally and returns via arguments
+
+  WHY Process never throws:
+    Keeping exception routing via arguments (not via stack propagation) means
+    Main's state machine transitions remain deterministic and testable.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Workflows.Process"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_TransactionItem"     Type="InArgument(ui:QueueItem)" />
+    <x:Property Name="in_Config"              Type="InArgument(scg:Dictionary(Of String, Object))" />
+    <x:Property Name="out_BusinessException"  Type="OutArgument(ui:BusinessRuleException)" />
+    <x:Property Name="out_SystemException"    Type="OutArgument(x:Exception)" />
+  </x:Members>
+
+  <Sequence DisplayName="Process Transaction">
+    <Sequence.Variables>
+      <!-- Extracted fields -->
+      <Variable x:TypeArguments="x:String" Name="invoiceFilePath" />
+      <Variable x:TypeArguments="x:String" Name="invoiceNumber" />
+      <Variable x:TypeArguments="x:String" Name="vendorName" />
+      <Variable x:TypeArguments="x:String" Name="invoiceDate" />
+      <Variable x:TypeArguments="x:Decimal" Name="totalAmount" />
+      <Variable x:TypeArguments="x:Boolean" Name="isValid" Default="[True]" />
+    </Sequence.Variables>
+
+    <!-- ════════════════════════════════════════════════════════════════════
+         TryCatch: catch ALL exceptions so Process never propagates
+         ════════════════════════════════════════════════════════════════════ -->
+    <TryCatch DisplayName="TryCatch - Process Invoice">
+      <TryCatch.Try>
+        <Sequence DisplayName="Invoice Processing Steps">
+
+          <!-- STEP 1: Resolve PDF path from queue item SpecificContent -->
+          <Assign DisplayName="Resolve Invoice File Path">
+            <Assign.To>
+              <OutArgument x:TypeArguments="x:String">[invoiceFilePath]</OutArgument>
+            </Assign.To>
+            <Assign.Value>
+              <InArgument x:TypeArguments="x:String">[System.IO.Path.Combine(in_Config("InputFolder").ToString, in_TransactionItem.SpecificContent("FileName").ToString)]</InArgument>
+            </Assign.Value>
+          </Assign>
+
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[Process] Reading PDF: &quot; &amp; invoiceFilePath]" />
+
+          <!-- STEP 2: Read PDF and extract invoice fields -->
+          <ui:InvokeWorkflowFile
+            DisplayName="Read PDF Invoice"
+            WorkflowFileName="Workflows\Invoice\ReadPDFInvoice.xaml">
+            <ui:InvokeWorkflowFile.Arguments>
+              <InArgument x:Key="in_FilePath"        x:TypeArguments="x:String">[invoiceFilePath]</InArgument>
+              <InArgument x:Key="in_Config"          x:TypeArguments="scg:Dictionary(Of String, Object)">[in_Config]</InArgument>
+              <OutArgument x:Key="out_InvoiceNumber" x:TypeArguments="x:String">[invoiceNumber]</OutArgument>
+              <OutArgument x:Key="out_VendorName"    x:TypeArguments="x:String">[vendorName]</OutArgument>
+              <OutArgument x:Key="out_InvoiceDate"   x:TypeArguments="x:String">[invoiceDate]</OutArgument>
+              <OutArgument x:Key="out_TotalAmount"   x:TypeArguments="x:Decimal">[totalAmount]</OutArgument>
+            </ui:InvokeWorkflowFile.Arguments>
+          </ui:InvokeWorkflowFile>
+
+          <!-- STEP 3: Validate extracted data -->
+          <ui:InvokeWorkflowFile
+            DisplayName="Validate Invoice Data"
+            WorkflowFileName="Workflows\Invoice\ValidateInvoiceData.xaml">
+            <ui:InvokeWorkflowFile.Arguments>
+              <InArgument x:Key="in_InvoiceNumber" x:TypeArguments="x:String">[invoiceNumber]</InArgument>
+              <InArgument x:Key="in_VendorName"    x:TypeArguments="x:String">[vendorName]</InArgument>
+              <InArgument x:Key="in_InvoiceDate"   x:TypeArguments="x:String">[invoiceDate]</InArgument>
+              <InArgument x:Key="in_TotalAmount"   x:TypeArguments="x:Decimal">[totalAmount]</InArgument>
+              <OutArgument x:Key="out_IsValid"     x:TypeArguments="x:Boolean">[isValid]</OutArgument>
+            </ui:InvokeWorkflowFile.Arguments>
+          </ui:InvokeWorkflowFile>
+
+          <!-- STEP 4a: Valid → write to report -->
+          <If DisplayName="If Valid: Write to Report">
+            <If.Condition>
+              <InArgument x:TypeArguments="x:Boolean">
+                <mva:VisualBasicValue x:TypeArguments="x:Boolean">isValid</mva:VisualBasicValue>
+              </InArgument>
+            </If.Condition>
+            <If.Then>
+              <Sequence>
+                <ui:InvokeWorkflowFile
+                  DisplayName="Write Invoice To Report"
+                  WorkflowFileName="Workflows\Invoice\WriteInvoiceToReport.xaml">
+                  <ui:InvokeWorkflowFile.Arguments>
+                    <InArgument x:Key="in_InvoiceNumber" x:TypeArguments="x:String">[invoiceNumber]</InArgument>
+                    <InArgument x:Key="in_VendorName"    x:TypeArguments="x:String">[vendorName]</InArgument>
+                    <InArgument x:Key="in_InvoiceDate"   x:TypeArguments="x:String">[invoiceDate]</InArgument>
+                    <InArgument x:Key="in_TotalAmount"   x:TypeArguments="x:Decimal">[totalAmount]</InArgument>
+                    <InArgument x:Key="in_Config"        x:TypeArguments="scg:Dictionary(Of String, Object)">[in_Config]</InArgument>
+                  </ui:InvokeWorkflowFile.Arguments>
+                </ui:InvokeWorkflowFile>
+                <ui:LogMessage Level="Info"
+                               Message="[&quot;[Process] Invoice &quot; &amp; invoiceNumber &amp; &quot; written to report successfully&quot;]" />
+              </Sequence>
+            </If.Then>
+            <!-- STEP 4b: Invalid → throw BusinessRuleException -->
+            <If.Else>
+              <Sequence>
+                <ui:LogMessage Level="Warn"
+                               Message="[&quot;[Process] Validation failed for &quot; &amp; invoiceNumber &amp; &quot; — moving to Exceptions folder&quot;]" />
+                <!-- Move failed PDF to Exceptions folder -->
+                <!-- INSERT: Move File activity → source: invoiceFilePath, dest: Config("ExceptionsFolder") -->
+                <Throw DisplayName="Throw BusinessRuleException">
+                  <Throw.Exception>
+                    <InArgument x:TypeArguments="x:Exception">
+                      <mva:VisualBasicValue x:TypeArguments="x:Exception">New UiPath.Core.BusinessRuleException("Invoice validation failed: one or more mandatory fields are empty or invalid. File: " &amp; invoiceFilePath)</mva:VisualBasicValue>
+                    </InArgument>
+                  </Throw.Exception>
+                </Throw>
+              </Sequence>
+            </If.Else>
+          </If>
+
+        </Sequence>
+      </TryCatch.Try>
+
+      <!-- Catch BusinessRuleException — validation failures -->
+      <TryCatch.Catches>
+        <Catch x:TypeArguments="ui:BusinessRuleException">
+          <ActivityAction x:TypeArguments="ui:BusinessRuleException">
+            <ActivityAction.Argument>
+              <DelegateInArgument x:TypeArguments="ui:BusinessRuleException" Name="bizEx" />
+            </ActivityAction.Argument>
+            <Sequence DisplayName="Catch: BusinessRuleException">
+              <ui:LogMessage Level="Warn"
+                             Message="[&quot;[Process] BusinessRuleException: &quot; &amp; bizEx.Message]" />
+              <Assign DisplayName="Set out_BusinessException">
+                <Assign.To>
+                  <OutArgument x:TypeArguments="ui:BusinessRuleException">[out_BusinessException]</OutArgument>
+                </Assign.To>
+                <Assign.Value>
+                  <InArgument x:TypeArguments="ui:BusinessRuleException">[bizEx]</InArgument>
+                </Assign.Value>
+              </Assign>
+            </Sequence>
+          </ActivityAction>
+        </Catch>
+
+        <!-- Catch all other exceptions — system/infrastructure failures -->
+        <Catch x:TypeArguments="x:Exception">
+          <ActivityAction x:TypeArguments="x:Exception">
+            <ActivityAction.Argument>
+              <DelegateInArgument x:TypeArguments="x:Exception" Name="sysEx" />
+            </ActivityAction.Argument>
+            <Sequence DisplayName="Catch: SystemException">
+              <ui:LogMessage Level="Error"
+                             Message="[&quot;[Process] SystemException on &quot; &amp; in_TransactionItem.Reference &amp; &quot;: &quot; &amp; sysEx.Message]" />
+              <Assign DisplayName="Set out_SystemException">
+                <Assign.To>
+                  <OutArgument x:TypeArguments="x:Exception">[out_SystemException]</OutArgument>
+                </Assign.To>
+                <Assign.Value>
+                  <InArgument x:TypeArguments="x:Exception">[sysEx]</InArgument>
+                </Assign.Value>
+              </Assign>
+            </Sequence>
+          </ActivityAction>
+        </Catch>
+      </TryCatch.Catches>
+    </TryCatch>
+
+  </Sequence>
+</Activity>

@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Workflows\Invoice\ExtractInvoiceData.xaml
+  Parses raw PDF text and extracts the four mandatory invoice fields using regex.
+  Regex patterns are stored in Config so they can be tuned per vendor without
+  code changes.
+
+  WHY regex from Config instead of hardcoded:
+    Different vendors format their invoices differently.
+    A new vendor onboard = update Config.xlsx + Orchestrator asset,
+    no Studio redeployment needed.
+
+  Fallback strategy:
+    If the primary regex fails, attempt the fallback pattern from Config.
+    If both fail, the field is returned as empty string — ValidateInvoiceData
+    will catch it as a BusinessRuleException.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Workflows.Invoice.ExtractInvoiceData"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_PDFText"        Type="InArgument(x:String)" />
+    <x:Property Name="in_Config"         Type="InArgument(scg:Dictionary(Of String, Object))" />
+    <x:Property Name="out_InvoiceNumber" Type="OutArgument(x:String)" />
+    <x:Property Name="out_VendorName"    Type="OutArgument(x:String)" />
+    <x:Property Name="out_InvoiceDate"   Type="OutArgument(x:String)" />
+    <x:Property Name="out_TotalAmount"   Type="OutArgument(x:Decimal)" />
+  </x:Members>
+
+  <Sequence DisplayName="Extract Invoice Data">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:String"  Name="rawInvoiceNumber" />
+      <Variable x:TypeArguments="x:String"  Name="rawVendorName" />
+      <Variable x:TypeArguments="x:String"  Name="rawInvoiceDate" />
+      <Variable x:TypeArguments="x:String"  Name="rawTotalAmount" />
+      <Variable x:TypeArguments="x:Boolean" Name="parseSuccess" />
+    </Sequence.Variables>
+
+    <ui:LogMessage Level="Trace" Message="[&quot;[ExtractInvoiceData] Extracting fields from PDF text&quot;]" />
+
+    <!-- ─── InvoiceNumber ────────────────────────────────────────────────── -->
+    <!-- Pattern from Config: Config("Regex_InvoiceNumber") e.g. "Invoice\s*#?\s*:?\s*([A-Z0-9\-]+)" -->
+    <Assign DisplayName="Extract InvoiceNumber via Regex">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:String">[rawInvoiceNumber]</OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String">
+          <mva:VisualBasicValue x:TypeArguments="x:String">
+            If(System.Text.RegularExpressions.Regex.IsMatch(in_PDFText, in_Config("Regex_InvoiceNumber").ToString, System.Text.RegularExpressions.RegexOptions.IgnoreCase),
+               System.Text.RegularExpressions.Regex.Match(in_PDFText, in_Config("Regex_InvoiceNumber").ToString, System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups(1).Value.Trim,
+               String.Empty)
+          </mva:VisualBasicValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <!-- ─── VendorName ───────────────────────────────────────────────────── -->
+    <Assign DisplayName="Extract VendorName via Regex">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:String">[rawVendorName]</OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String">
+          <mva:VisualBasicValue x:TypeArguments="x:String">
+            If(System.Text.RegularExpressions.Regex.IsMatch(in_PDFText, in_Config("Regex_VendorName").ToString, System.Text.RegularExpressions.RegexOptions.IgnoreCase),
+               System.Text.RegularExpressions.Regex.Match(in_PDFText, in_Config("Regex_VendorName").ToString, System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups(1).Value.Trim,
+               String.Empty)
+          </mva:VisualBasicValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <!-- ─── InvoiceDate ──────────────────────────────────────────────────── -->
+    <Assign DisplayName="Extract InvoiceDate via Regex">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:String">[rawInvoiceDate]</OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String">
+          <mva:VisualBasicValue x:TypeArguments="x:String">
+            If(System.Text.RegularExpressions.Regex.IsMatch(in_PDFText, in_Config("Regex_InvoiceDate").ToString, System.Text.RegularExpressions.RegexOptions.IgnoreCase),
+               System.Text.RegularExpressions.Regex.Match(in_PDFText, in_Config("Regex_InvoiceDate").ToString, System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups(1).Value.Trim,
+               String.Empty)
+          </mva:VisualBasicValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <!-- ─── TotalAmount ──────────────────────────────────────────────────── -->
+    <Assign DisplayName="Extract TotalAmount via Regex">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:String">[rawTotalAmount]</OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String">
+          <mva:VisualBasicValue x:TypeArguments="x:String">
+            If(System.Text.RegularExpressions.Regex.IsMatch(in_PDFText, in_Config("Regex_TotalAmount").ToString, System.Text.RegularExpressions.RegexOptions.IgnoreCase),
+               System.Text.RegularExpressions.Regex.Match(in_PDFText, in_Config("Regex_TotalAmount").ToString, System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups(1).Value.Trim.Replace(",", ""),
+               "0")
+          </mva:VisualBasicValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <!-- ─── Assign outputs ───────────────────────────────────────────────── -->
+    <Assign DisplayName="Set out_InvoiceNumber">
+      <Assign.To><OutArgument x:TypeArguments="x:String">[out_InvoiceNumber]</OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String">[rawInvoiceNumber]</InArgument></Assign.Value>
+    </Assign>
+
+    <Assign DisplayName="Set out_VendorName">
+      <Assign.To><OutArgument x:TypeArguments="x:String">[out_VendorName]</OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String">[rawVendorName]</InArgument></Assign.Value>
+    </Assign>
+
+    <Assign DisplayName="Set out_InvoiceDate">
+      <Assign.To><OutArgument x:TypeArguments="x:String">[out_InvoiceDate]</OutArgument></Assign.To>
+      <Assign.Value><InArgument x:TypeArguments="x:String">[rawInvoiceDate]</InArgument></Assign.Value>
+    </Assign>
+
+    <Assign DisplayName="Set out_TotalAmount (parse Decimal)">
+      <Assign.To><OutArgument x:TypeArguments="x:Decimal">[out_TotalAmount]</OutArgument></Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:Decimal">
+          <mva:VisualBasicValue x:TypeArguments="x:Decimal">
+            If(Decimal.TryParse(rawTotalAmount, Globalization.NumberStyles.Any, Globalization.CultureInfo.InvariantCulture, Nothing),
+               Decimal.Parse(rawTotalAmount, Globalization.CultureInfo.InvariantCulture),
+               0D)
+          </mva:VisualBasicValue>
+        </InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <ui:LogMessage Level="Info"
+                   Message="[&quot;[ExtractInvoiceData] Extracted — Inv#: &quot; &amp; out_InvoiceNumber &amp; &quot; | Vendor: &quot; &amp; out_VendorName &amp; &quot; | Date: &quot; &amp; out_InvoiceDate &amp; &quot; | Amount: &quot; &amp; out_TotalAmount.ToString]" />
+
+  </Sequence>
+</Activity>

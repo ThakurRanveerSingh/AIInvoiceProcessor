@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Utilities\ExceptionHandler.xaml
+  Reusable exception handling utility called from any workflow catch block.
+  Centralises: screenshot capture, exception logging, Orchestrator error reporting.
+
+  WHY centralise exception handling:
+    If the screenshot path changes or you want to add Teams notification,
+    you change this one file — not every catch block in every workflow.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Utilities.ExceptionHandler"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_Exception"       Type="InArgument(x:Exception)" />
+    <x:Property Name="in_TransactionRef"  Type="InArgument(x:String)" />
+    <x:Property Name="in_Config"          Type="InArgument(scg:Dictionary(Of String, Object))" />
+    <!-- Discriminates log level and screenshot naming -->
+    <x:Property Name="in_ExceptionType"   Type="InArgument(x:String)" />
+  </x:Members>
+
+  <Sequence DisplayName="Exception Handler">
+
+    <ui:LogMessage Level="Error"
+                   Message="[&quot;[ExceptionHandler] &quot; &amp; in_ExceptionType &amp; &quot; on &quot; &amp; in_TransactionRef &amp; &quot;: &quot; &amp; in_Exception.Message &amp; Environment.NewLine &amp; in_Exception.StackTrace]" />
+
+    <!-- Screenshot -->
+    <ui:InvokeWorkflowFile
+      DisplayName="Capture Exception Screenshot"
+      WorkflowFileName="Framework\TakeScreenshot.xaml">
+      <ui:InvokeWorkflowFile.Arguments>
+        <InArgument x:Key="in_ScreenshotFolder" x:TypeArguments="x:String">[in_Config("ScreenshotsPath").ToString]</InArgument>
+        <InArgument x:Key="in_FileName"         x:TypeArguments="x:String">[in_ExceptionType &amp; &quot;_&quot; &amp; in_TransactionRef &amp; &quot;_&quot; &amp; DateTime.Now.ToString(&quot;yyyyMMdd_HHmmss&quot;)]</InArgument>
+      </ui:InvokeWorkflowFile.Arguments>
+    </ui:InvokeWorkflowFile>
+
+    <!-- Optional: Send email notification (uncomment + configure SMTP asset) -->
+    <!-- INSERT: Send SMTP Mail Message for critical system exceptions -->
+
+    <!-- Optional: Send Teams webhook notification -->
+    <!-- INSERT: HTTP Request to Teams Incoming Webhook -->
+
+    <ui:LogMessage Level="Trace" Message="[&quot;[ExceptionHandler] Exception handling complete for &quot; &amp; in_TransactionRef]" />
+
+  </Sequence>
+</Activity>

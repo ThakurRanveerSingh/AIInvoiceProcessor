@@ -1,0 +1,14 @@
+# Runtime output — never commit
+Data/Input/*.pdf
+Data/Output/*.xlsx
+Data/Exceptions/*.pdf
+Logs/*.log
+Screenshots/*.png
+
+# UiPath Studio local caches
+.local/
+.settings/
+
+# Python bytecode
+__pycache__/
+*.pyc

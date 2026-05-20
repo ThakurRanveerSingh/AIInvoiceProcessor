@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Workflows\GetTransactionData.xaml
+  Fetches the next pending QueueItem from the Orchestrator queue defined in Config.
+  Returns Nothing when the queue is empty (signals End Process to Main).
+
+  WHY queue-based rather than file-based iteration:
+    — Orchestrator tracks status (Successful/Failed/Retrying) per item
+    — Multiple robots can work the same queue in parallel
+    — Items survive robot restarts (at-least-once delivery guarantee)
+    — Built-in SLA, retry, and reporting dashboard in Orchestrator
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Workflows.GetTransactionData"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_Config"            Type="InArgument(scg:Dictionary(Of String, Object))" />
+    <x:Property Name="in_TransactionNumber" Type="InArgument(x:Int32)" />
+    <x:Property Name="out_TransactionItem"  Type="OutArgument(ui:QueueItem)" />
+  </x:Members>
+
+  <Sequence DisplayName="Get Transaction Data">
+
+    <ui:LogMessage Level="Info"
+                   Message="[&quot;[GetTransactionData] Fetching item #&quot; &amp; in_TransactionNumber.ToString &amp; &quot; from queue: &quot; &amp; in_Config(&quot;OrchestratorQueueName&quot;).ToString]" />
+
+    <!-- ─── Get Queue Item from Orchestrator ───────────────────────────────
+         Activity: UiPath.Core.Activities.GetQueueItem
+         Queue: Config("OrchestratorQueueName")
+         TimeoutMS: Config("QueueItemTimeoutMs") — default 30000
+
+         Returns Nothing if no pending items exist.
+         ──────────────────────────────────────────────────────────────────── -->
+
+    <!-- INSERT: Get Queue Item activity
+         QueueName     = in_Config("OrchestratorQueueName").ToString
+         TimeoutMS     = CInt(in_Config("QueueItemTimeoutMs"))
+         TransactionItem = out_TransactionItem  -->
+
+    <If DisplayName="Log Queue Status">
+      <If.Condition>
+        <InArgument x:TypeArguments="x:Boolean">
+          <mva:VisualBasicValue x:TypeArguments="x:Boolean">out_TransactionItem IsNot Nothing</mva:VisualBasicValue>
+        </InArgument>
+      </If.Condition>
+      <If.Then>
+        <Sequence>
+          <ui:LogMessage Level="Info"
+                         Message="[&quot;[GetTransactionData] Got item: &quot; &amp; out_TransactionItem.Reference &amp; &quot; | SpecificContent keys: &quot; &amp; out_TransactionItem.SpecificContent.Count.ToString]" />
+        </Sequence>
+      </If.Then>
+      <If.Else>
+        <Sequence>
+          <ui:LogMessage Level="Info" Message="[&quot;[GetTransactionData] Queue is empty — no more transactions&quot;]" />
+        </Sequence>
+      </If.Else>
+    </If>
+
+  </Sequence>
+</Activity>

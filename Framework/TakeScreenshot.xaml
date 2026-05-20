@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Framework\TakeScreenshot.xaml
+  Captures the full desktop and saves a timestamped PNG to the Screenshots folder.
+  Called on every exception and every retry so engineers can diagnose failures.
+
+  WHY screenshots are a framework concern, not a workflow concern:
+    They are cross-cutting — needed everywhere an exception can occur.
+    Centralising here means one change enables/disables them project-wide.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Framework.TakeScreenshot"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_ScreenshotFolder" Type="InArgument(x:String)" />
+    <!-- Caller passes e.g. "RETRY_INV-001_1_20250519_143022" — no extension needed -->
+    <x:Property Name="in_FileName"         Type="InArgument(x:String)" />
+  </x:Members>
+
+  <Sequence DisplayName="Take Screenshot">
+    <Sequence.Variables>
+      <Variable x:TypeArguments="x:String"
+                Name="fullPath" />
+    </Sequence.Variables>
+
+    <Assign DisplayName="Build Full File Path">
+      <Assign.To>
+        <OutArgument x:TypeArguments="x:String">[fullPath]</OutArgument>
+      </Assign.To>
+      <Assign.Value>
+        <InArgument x:TypeArguments="x:String">[System.IO.Path.Combine(in_ScreenshotFolder, in_FileName &amp; &quot;.png&quot;)]</InArgument>
+      </Assign.Value>
+    </Assign>
+
+    <!-- Ensure Screenshots folder exists -->
+    <!-- INSERT: Create Directory activity → in_ScreenshotFolder (if not exists) -->
+
+    <!-- Capture desktop -->
+    <!-- INSERT: Take Screenshot activity → save to fullPath -->
+    <!--   Use UiPath.UIAutomation.Activities TakeScreenshot or System.Activities screenshot utility -->
+
+    <ui:LogMessage Level="Info"
+                   Message="[&quot;[TakeScreenshot] Saved: &quot; &amp; fullPath]" />
+  </Sequence>
+</Activity>

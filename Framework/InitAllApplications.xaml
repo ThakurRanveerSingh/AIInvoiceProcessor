@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Framework\InitAllApplications.xaml
+  Opens and signs in to all applications needed for transaction processing.
+
+  For AIInvoiceProcessor this is minimal (PDF read is headless), but kept as
+  a placeholder for future UI targets (ERP system, invoice portal, etc.).
+  If no UI is needed, leave the body empty — the framework still calls it.
+-->
+<Activity mc:Ignorable="sap sap2010 sads"
+  x:Class="AIInvoiceProcessor.Framework.InitAllApplications"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:sads="http://schemas.microsoft.com/netfx/2010/xaml/activities/directiveservice"
+  xmlns:sap="http://schemas.microsoft.com/netfx/2009/xaml/activities/presentation"
+  xmlns:sap2010="http://schemas.microsoft.com/netfx/2010/xaml/activities/presentation"
+  xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <x:Members>
+    <x:Property Name="in_Config" Type="InArgument(scg:Dictionary(Of String, Object))" />
+  </x:Members>
+
+  <Sequence DisplayName="Initialize All Applications">
+
+    <ui:LogMessage Level="Trace" Message="[&quot;[InitAllApplications] Opening applications&quot;]" />
+
+    <!-- ────────────────────────────────────────────────────────────────────
+         INSERT: Use Application/Browser activities for each target system.
+         Example pattern for an ERP system:
+           <ui:NApplicationCard>
+             Open: Config("ERPExePath").ToString
+             <ui:NNavigateTo .../>
+             <ui:NTypeInto Field=username .../>
+             <ui:NTypeInto Field=password ... Password="True" .../>
+             <ui:NClick LoginButton .../>
+           </ui:NApplicationCard>
+
+         WHY this is in Framework rather than Process:
+           Opens once, used by ALL transactions. Avoids per-item app-launch overhead.
+         ──────────────────────────────────────────────────────────────────── -->
+
+    <ui:LogMessage Level="Info" Message="[&quot;[InitAllApplications] Applications ready&quot;]" />
+  </Sequence>
+</Activity>

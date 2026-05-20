@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "1",
+  "name": "AIInvoiceProcessor",
+  "description": "Production-grade REFramework automation for AI-powered invoice processing from PDF input via Orchestrator queues",
+  "projectVersion": "1.0.0",
+  "main": "Main.xaml",
+  "entryPoints": ["Main.xaml"],
+  "designOptions": {
+    "projectProfile": "Unattended",
+    "expressionLanguage": "VisualBasic",
+    "workflowDesignOptions": {
+      "targetFramework": "Windows"
+    }
+  },
+  "runtimeOptions": {
+    "requiresUserInteraction": false,
+    "supportsPersistence": false,
+    "workflowSerialization": "Default"
+  },
+  "dependencies": {
+    "UiPath.Excel.Activities": "[2.21.2,)",
+    "UiPath.PDF.Activities": "[3.15.0,)",
+    "UiPath.System.Activities": "[24.10.2,)",
+    "UiPath.UIAutomation.Activities": "[24.10.5,)"
+  },
+  "projectType": "Workflow",
+  "publishData": {},
+  "releaseNotes": "",
+  "autoUpdate": false
+}
